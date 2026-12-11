@@ -14,6 +14,6 @@ del metadata  # optional, avoids polluting the results of dir(__package__)
 __all__ = [
     "DB2VS",
     "Db2DistanceStrategy",
-    "drop_index",
     "__version__",
+    "drop_index",
 ]

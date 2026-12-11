@@ -47,7 +47,11 @@ def _build_dsn(user: str, password: str) -> str:
 def ibm_db_dbi_connection() -> Generator[ibm_db_dbi.Connection, None, None]:
     user = os.environ.get("DB2_USER", "")
     password = os.environ.get("DB2_PASSWORD", "")
-    conn = ibm_db_dbi.connect(_build_dsn(user, password), "", "")
+    conn = ibm_db_dbi.connect(
+        _build_dsn(user, password),
+        os.environ.get("DB2_CONNECT_USER", ""),
+        os.environ.get("DB2_CONNECT_PASSWORD", ""),
+    )
     try:
         yield conn
     finally:
@@ -61,8 +65,7 @@ def ibm_db_dbi_connection() -> Generator[ibm_db_dbi.Connection, None, None]:
 def limited_privilege_connection() -> Generator[ibm_db_dbi.Connection, None, None]:
     """Connection for a non-DBADM user (DB2_LIMITED_USER / DB2_LIMITED_PASSWORD).
 
-    Used to verify that CREATE VECTOR INDEX does not require DBADM authority
-    in Db2 12.1.5.0 (Mod Pack 5) and later.
+    Used to check CREATE VECTOR INDEX without DBADM authority.
     """
     user = os.environ.get("DB2_LIMITED_USER", "")
     password = os.environ.get("DB2_LIMITED_PASSWORD", "")
