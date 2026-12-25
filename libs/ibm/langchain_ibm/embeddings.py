@@ -349,10 +349,8 @@ class WatsonxEmbeddings(BaseModel, LangChainEmbeddings):
             return [embedding["embedding"] for embedding in embed_response["data"]]
 
         if self.watsonx_embed is not None:
-            return self.watsonx_embed.embed_documents(
-                texts=texts,
-                **(kwargs | {"params": params}),
-            )
+            kwargs["params"] = params
+            return self.watsonx_embed.embed_documents(texts=texts, **kwargs)
         error_msg = "Should never reach here"
         raise RuntimeError(error_msg)
 
