@@ -755,10 +755,11 @@ class WatsonxLLM(BaseLLM):
                 **call_kwargs,
             )
         elif self.watsonx_model is not None:
+            kwargs["raw_response"] = True
             chunk_iter = self.watsonx_model.generate_text_stream(
                 prompt=prompt,
                 params=params,
-                **(kwargs | {"raw_response": True}),
+                **kwargs,
             )
         else:
             error_msg = "Should never reach here"

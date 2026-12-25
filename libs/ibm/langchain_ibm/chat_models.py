@@ -1271,10 +1271,8 @@ class ChatWatsonx(BaseChatModel):
                 **call_kwargs,
             )
         elif self.watsonx_model is not None:
-            response = self.watsonx_model.chat(
-                messages=message_dicts,
-                **(kwargs | {"params": updated_params}),
-            )
+            kwargs["params"] = updated_params
+            response = self.watsonx_model.chat(messages=message_dicts, **kwargs)
         else:
             error_msg = "Should never reach here"
             raise RuntimeError(error_msg)
@@ -1308,10 +1306,8 @@ class ChatWatsonx(BaseChatModel):
             )
 
         elif self.watsonx_model is not None:
-            response = await self.watsonx_model.achat(
-                messages=message_dicts,
-                **(kwargs | {"params": updated_params}),
-            )
+            kwargs["params"] = updated_params
+            response = await self.watsonx_model.achat(messages=message_dicts, **kwargs)
         else:
             error_msg = "Should never reach here"
             raise RuntimeError(error_msg)
