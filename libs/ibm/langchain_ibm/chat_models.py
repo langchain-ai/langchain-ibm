@@ -1715,6 +1715,8 @@ class ChatWatsonx(BaseChatModel):
                 If `None`, `strict` argument will not be passed to the model.
 
             kwargs: Any additional parameters are passed directly to `bind`.
+                When `tool_choice` is `None` or `False`, a supplied
+                `tool_choice_option` is preserved; otherwise it defaults to `auto`.
         """
         formatted_tools = [
             convert_to_openai_tool(tool, strict=strict) for tool in tools
@@ -1758,7 +1760,7 @@ class ChatWatsonx(BaseChatModel):
             else:
                 kwargs["tool_choice"] = tool_choice
         else:
-            kwargs["tool_choice_option"] = "auto"
+            kwargs.setdefault("tool_choice_option", "auto")
 
         return super().bind(tools=formatted_tools, **kwargs)
 
