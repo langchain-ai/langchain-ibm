@@ -215,6 +215,36 @@ def test_initialize_chat_watsonx_with_model_inference_only() -> None:
     assert isinstance(chat, ChatWatsonx)
 
 
+@pytest.mark.parametrize("tool_choice", [None, False])
+@pytest.mark.parametrize("tool_choice_option", ["none", "required"])
+def test_bind_tools_preserves_tool_choice_option(
+    *, mocker: Any, tool_choice: bool | None, tool_choice_option: str
+) -> None:
+    chat_mock = mocker.patch.object(
+        model_inference_mock,
+        "chat",
+        return_value={
+            "id": "123",
+            "choices": [{"message": {"content": "Hi", "role": "assistant"}}],
+        },
+    )
+    chat = ChatWatsonx(watsonx_model=model_inference_mock)
+    tool = {
+        "type": "function",
+        "function": {
+            "name": "search",
+            "description": "Search",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    }
+
+    chat.bind_tools(
+        [tool], tool_choice=tool_choice, tool_choice_option=tool_choice_option
+    ).invoke("Hello")
+
+    assert chat_mock.call_args.kwargs["tool_choice_option"] == tool_choice_option
+
+
 @pytest.mark.skipif(
     sys.version_info[:2] != (3, 10),
     reason="Test runs only on Python 3.10",
