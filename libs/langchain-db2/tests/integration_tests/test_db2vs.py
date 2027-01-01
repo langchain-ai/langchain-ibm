@@ -1,18 +1,25 @@
 """Test Db2 AI Vector Search functionality."""
 
+import os
 import threading
 import uuid
+from collections.abc import Generator
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 from ibm_db_dbi import Connection  # type: ignore[import-untyped]
 from langchain_community.vectorstores.utils import DistanceStrategy
+from langchain_core.embeddings.fake import DeterministicFakeEmbedding
 from langchain_huggingface import HuggingFaceEmbeddings
 
 from langchain_db2.db2vs import (
     DB2VS,
+    Db2DistanceStrategy,
     _create_table,
     _table_exists,
     clear_table,
+    drop_index,
     drop_table,
 )
 
@@ -238,7 +245,7 @@ def test_add_two_records_with_metadata(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vs_obj.add_texts(texts, metadata)
     finally:
@@ -264,7 +271,7 @@ def test_add_two_records_metadata_without_ids_generates_ids(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vs_obj.add_texts(texts, metadata_no_id)
     finally:
@@ -291,7 +298,7 @@ def test_add_three_records_partial_metadata_ids(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vs_obj.add_texts(texts, metadata_partial)
     finally:
@@ -313,7 +320,7 @@ def test_add_records_without_metadata_generates_ids(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vs_obj.add_texts(texts)
     finally:
@@ -353,7 +360,7 @@ def test_add_records_with_ids_variations(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vs_obj.add_texts(texts, ids=ids_override)
     finally:
@@ -380,7 +387,7 @@ def test_add_records_with_ids_and_metadata_prefers_ids(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vs_obj.add_texts(texts, metadata, ids=ids)
     finally:
@@ -403,7 +410,7 @@ def test_add_many_records_bulk(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vs_obj.add_texts(texts, ids=ids)
     finally:
@@ -426,7 +433,7 @@ def test_add_records_duplicate_ids_raises(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         with pytest.raises(Exception, match=r"SQL0803N"):
             vs_obj.add_texts(texts, ids=ids)
@@ -454,7 +461,7 @@ def test_add_two_different_records_concurrently(
                 hf_embeddings,
                 table,
                 ibm_db_dbi_connection,
-                DistanceStrategy.EUCLIDEAN_DISTANCE,
+                Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
             )
             vs.add_texts([val], ids=[val])
             ibm_db_dbi_connection.commit()
@@ -493,7 +500,7 @@ def test_add_two_same_records_concurrently_conflict(
                 hf_embeddings,
                 table,
                 ibm_db_dbi_connection,
-                DistanceStrategy.EUCLIDEAN_DISTANCE,
+                Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
             )
             vs.add_texts([val], ids=[val])
             ibm_db_dbi_connection.commit()
@@ -528,7 +535,7 @@ def test_embed_single_document(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         out = vs._embed_documents(["Sam"])
         assert isinstance(out, list)
@@ -554,7 +561,7 @@ def test_embed_multiple_documents(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         out = vs._embed_documents(docs)
         assert isinstance(out, list)
@@ -584,7 +591,7 @@ def test_embed_query(
             hf_embeddings,
             table,
             ibm_db_dbi_connection,
-            DistanceStrategy.EUCLIDEAN_DISTANCE,
+            Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
         )
         vec = vs._embed_query(query)
         assert isinstance(vec, (list, tuple))
@@ -598,15 +605,15 @@ def test_embed_query(
 @pytest.mark.parametrize(
     "strategy",
     [
-        DistanceStrategy.EUCLIDEAN_DISTANCE,
-        DistanceStrategy.DOT_PRODUCT,
-        DistanceStrategy.COSINE,
+        Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
+        Db2DistanceStrategy.DOT_PRODUCT,
+        Db2DistanceStrategy.COSINE,
     ],
 )
 def test_similarity_search_basic_and_filtered(
     ibm_db_dbi_connection: Connection,
     hf_embeddings: HuggingFaceEmbeddings,
-    strategy: DistanceStrategy,
+    strategy: Db2DistanceStrategy,
 ) -> None:
     table = f"TB10_{uuid.uuid4().hex[:8]}"
     try:
@@ -638,15 +645,15 @@ def test_similarity_search_basic_and_filtered(
 @pytest.mark.parametrize(
     "strategy",
     [
-        DistanceStrategy.EUCLIDEAN_DISTANCE,
-        DistanceStrategy.DOT_PRODUCT,
-        DistanceStrategy.COSINE,
+        Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
+        Db2DistanceStrategy.DOT_PRODUCT,
+        Db2DistanceStrategy.COSINE,
     ],
 )
 def test_similarity_search_with_score_basic_and_filtered(
     ibm_db_dbi_connection: Connection,
     hf_embeddings: HuggingFaceEmbeddings,
-    strategy: DistanceStrategy,
+    strategy: Db2DistanceStrategy,
 ) -> None:
     table = f"TB11_{uuid.uuid4().hex[:8]}"
     try:
@@ -680,15 +687,15 @@ def test_similarity_search_with_score_basic_and_filtered(
 @pytest.mark.parametrize(
     "strategy",
     [
-        DistanceStrategy.EUCLIDEAN_DISTANCE,
-        DistanceStrategy.DOT_PRODUCT,
-        DistanceStrategy.COSINE,
+        Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
+        Db2DistanceStrategy.DOT_PRODUCT,
+        Db2DistanceStrategy.COSINE,
     ],
 )
 def test_mmr_search_basic_and_filtered(
     ibm_db_dbi_connection: Connection,
     hf_embeddings: HuggingFaceEmbeddings,
-    strategy: DistanceStrategy,
+    strategy: Db2DistanceStrategy,
 ) -> None:
     table = f"TB12_{uuid.uuid4().hex[:8]}"
     try:
@@ -861,3 +868,353 @@ def test_default_instance_fails_when_table_uses_custom_text_field(
     finally:
         drop_table(ibm_db_dbi_connection, table)
         ibm_db_dbi_connection.commit()
+
+
+# ---------------------------------------------------------------------------
+# Vector indexes (Db2 12.1.5 or later)
+# ---------------------------------------------------------------------------
+
+INDEXABLE_STRATEGIES = [
+    Db2DistanceStrategy.EUCLIDEAN_DISTANCE,
+    Db2DistanceStrategy.EUCLIDEAN_SQUARED,
+    Db2DistanceStrategy.COSINE,
+]
+
+INDEX_TEXTS = [
+    "Db2 is IBM's relational database management system.",
+    "Paris is the capital of France.",
+    "Rust guarantees memory safety without garbage collection.",
+    "The weather in Bangalore is pleasant in winter.",
+]
+
+
+class _FakeEmbeddings(DeterministicFakeEmbedding):
+    """Deterministic embeddings made of plain floats, like real models return."""
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self.embed_query(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return [float(value) for value in super().embed_query(text)]
+
+
+def _unique(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:8]}"
+
+
+@pytest.fixture
+def table_name(ibm_db_dbi_connection: Connection) -> Generator[str, None, None]:
+    """A unique table name. Dropping the table also drops its indexes."""
+    name = _unique("vidx")
+    yield name
+    drop_table(ibm_db_dbi_connection, name)
+
+
+def _query(connection: Connection, sql: str, params: tuple = ()) -> list:
+    cursor = connection.cursor()
+    try:
+        cursor.execute(sql, params)
+        return cursor.fetchall()
+    finally:
+        cursor.close()
+
+
+def _execute(connection: Connection, sql: str) -> None:
+    cursor = connection.cursor()
+    try:
+        cursor.execute(sql)
+        connection.commit()
+    finally:
+        cursor.close()
+
+
+def _vector_indexes(connection: Connection, table: str) -> list[str]:
+    rows = _query(
+        connection,
+        "SELECT INDNAME FROM SYSCAT.INDEXES "
+        "WHERE TABNAME = ? AND INDEXTYPE = 'VANN' ORDER BY INDNAME",
+        (table.upper(),),
+    )
+    return [row[0] for row in rows]
+
+
+def _executed_search(db2vs: DB2VS, query: str) -> str:
+    """Return the SQL that ``similarity_search`` sends to Db2."""
+    statements: list[str] = []
+    new_cursor = db2vs.client.cursor
+
+    def recording_cursor() -> Any:  # noqa: ANN401
+        cursor = new_cursor()
+        execute = cursor.execute
+
+        def record(sql: str, *args: Any) -> Any:  # noqa: ANN401
+            statements.append(sql)
+            return execute(sql, *args)
+
+        cursor.execute = record
+        return cursor
+
+    with patch.object(db2vs.client, "cursor", recording_cursor):
+        db2vs.similarity_search(query, k=2)
+    return statements[-1]
+
+
+def _plan_objects(connection: Connection, sql: str) -> set[str]:
+    """Return the names of the objects in the access plan Db2 picks for ``sql``."""
+    explain_tables = _query(
+        connection,
+        "SELECT 1 FROM SYSCAT.TABLES "
+        "WHERE TABSCHEMA = CURRENT SCHEMA AND TABNAME = 'EXPLAIN_INSTANCE'",
+    )
+    if not explain_tables:
+        _execute(
+            connection,
+            "CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', "
+            "CAST(NULL AS VARCHAR(128)), CURRENT SCHEMA)",
+        )
+    _execute(connection, "DELETE FROM EXPLAIN_INSTANCE")
+    _execute(connection, f"EXPLAIN PLAN FOR {sql}")
+    return {
+        row[0] for row in _query(connection, "SELECT OBJECT_NAME FROM EXPLAIN_OBJECT")
+    }
+
+
+@pytest.mark.xfail
+@pytest.mark.parametrize("strategy", INDEXABLE_STRATEGIES)
+def test_create_index_then_search(
+    ibm_db_dbi_connection: Connection,
+    hf_embeddings: HuggingFaceEmbeddings,
+    table_name: str,
+    strategy: Db2DistanceStrategy,
+) -> None:
+    db2vs = DB2VS(
+        hf_embeddings,
+        table_name,
+        ibm_db_dbi_connection,
+        distance_strategy=strategy,
+        approximate_search=True,
+        tablespace=os.environ.get("DB2_TABLESPACE") or None,
+    )
+    db2vs.add_texts(INDEX_TEXTS)
+    index = f"ix_{table_name}"
+
+    db2vs.create_index(index)
+
+    assert _vector_indexes(ibm_db_dbi_connection, table_name) == [index.upper()]
+    results = db2vs.similarity_search("What is the French capital?", k=2)
+    assert results[0].page_content == "Paris is the capital of France."
+    assert len(db2vs.max_marginal_relevance_search("databases", k=2)) == 2
+
+
+@pytest.mark.xfail
+@pytest.mark.parametrize("approximate", [True, False])
+def test_only_approximate_search_can_use_the_index(
+    ibm_db_dbi_connection: Connection, table_name: str, *, approximate: bool
+) -> None:
+    db2vs = DB2VS(
+        _FakeEmbeddings(size=32),
+        table_name,
+        ibm_db_dbi_connection,
+        approximate_search=approximate,
+    )
+    db2vs.add_texts([f"document {i}" for i in range(200)])
+    index = f"ix_{table_name}".upper()
+    db2vs.create_index(index)
+    # Report a large table so the optimizer does not just scan these few rows.
+    _execute(
+        ibm_db_dbi_connection,
+        "UPDATE SYSSTAT.TABLES SET CARD = 1000000, NPAGES = 100000, FPAGES = 100000 "  # noqa: S608
+        f"WHERE TABSCHEMA = CURRENT SCHEMA AND TABNAME = '{table_name.upper()}'",
+    )
+
+    sql = _executed_search(db2vs, "document 7")
+
+    assert (index in _plan_objects(ibm_db_dbi_connection, sql)) is approximate
+
+
+@pytest.mark.xfail
+def test_rows_changed_after_create_index_are_searchable(
+    ibm_db_dbi_connection: Connection, table_name: str
+) -> None:
+    db2vs = DB2VS(
+        _FakeEmbeddings(size=32),
+        table_name,
+        ibm_db_dbi_connection,
+        approximate_search=True,
+    )
+    db2vs.add_texts([f"document {i}" for i in range(20)])
+    db2vs.create_index(f"ix_{table_name}")
+
+    db2vs.add_texts(["added later"], ids=["late"])
+    assert db2vs.similarity_search("added later", k=1)[0].page_content == "added later"
+
+    db2vs.delete(["late"])
+    results = db2vs.similarity_search("added later", k=1)
+    assert results[0].page_content != "added later"
+
+
+@pytest.mark.xfail
+def test_create_index_with_build_options(
+    ibm_db_dbi_connection: Connection, table_name: str
+) -> None:
+    db2vs = DB2VS(_FakeEmbeddings(size=32), table_name, ibm_db_dbi_connection)
+    db2vs.add_texts(["a", "b", "c"])
+    index = f"ix_{table_name}"
+
+    db2vs.create_index(index, parallel=2, neighbors=32, ef_construction=64)
+
+    assert _vector_indexes(ibm_db_dbi_connection, table_name) == [index.upper()]
+
+
+@pytest.mark.xfail
+def test_create_index_if_exists(
+    ibm_db_dbi_connection: Connection, table_name: str
+) -> None:
+    db2vs = DB2VS(_FakeEmbeddings(size=32), table_name, ibm_db_dbi_connection)
+    db2vs.add_texts(["a", "b", "c"])
+    index = f"ix_{table_name}"
+    db2vs.create_index(index)
+
+    with pytest.raises(ValueError, match="already exists"):
+        db2vs.create_index(index)
+    db2vs.create_index(index.upper(), if_exists="skip")
+    db2vs.create_index(index, if_exists="replace")
+
+    assert _vector_indexes(ibm_db_dbi_connection, table_name) == [index.upper()]
+
+
+@pytest.mark.xfail
+def test_failed_replace_keeps_the_existing_index(
+    ibm_db_dbi_connection: Connection, table_name: str
+) -> None:
+    db2vs = DB2VS(_FakeEmbeddings(size=32), table_name, ibm_db_dbi_connection)
+    db2vs.add_texts(["a", "b", "c"])
+    index = f"ix_{table_name}"
+    db2vs.create_index(index)
+
+    with pytest.raises(RuntimeError, match="SQL0405N"):
+        db2vs.create_index(index, if_exists="replace", neighbors=100000)
+
+    assert _vector_indexes(ibm_db_dbi_connection, table_name) == [index.upper()]
+
+
+@pytest.mark.xfail
+def test_create_index_never_replaces_another_tables_index(
+    ibm_db_dbi_connection: Connection, table_name: str
+) -> None:
+    other_table = _unique("vidx_other")
+    index = f"ix_{table_name}"
+    embedding = _FakeEmbeddings(size=32)
+    try:
+        other = DB2VS(embedding, other_table, ibm_db_dbi_connection)
+        other.add_texts(["a"])
+        other.create_index(index)
+        db2vs = DB2VS(embedding, table_name, ibm_db_dbi_connection)
+
+        with pytest.raises(ValueError, match="already used"):
+            db2vs.create_index(index, if_exists="replace")
+
+        assert _vector_indexes(ibm_db_dbi_connection, other_table) == [index.upper()]
+    finally:
+        drop_table(ibm_db_dbi_connection, other_table)
+
+
+@pytest.mark.xfail
+def test_create_index_with_delimited_names(
+    ibm_db_dbi_connection: Connection,
+) -> None:
+    table = f'"{_unique("Mixed Case")}"'
+    try:
+        db2vs = DB2VS(_FakeEmbeddings(size=32), table, ibm_db_dbi_connection)
+        db2vs.add_texts(["a", "b", "c"])
+
+        db2vs.create_index('"My Index"')
+        db2vs.create_index('"My Index"', if_exists="skip")
+
+        drop_index(ibm_db_dbi_connection, '"My Index"')
+    finally:
+        drop_table(ibm_db_dbi_connection, table)
+
+
+@pytest.mark.xfail
+def test_drop_index(ibm_db_dbi_connection: Connection, table_name: str) -> None:
+    db2vs = DB2VS(_FakeEmbeddings(size=32), table_name, ibm_db_dbi_connection)
+    db2vs.add_texts(["a", "b", "c"])
+    index = f"ix_{table_name}"
+    db2vs.create_index(index)
+
+    drop_index(ibm_db_dbi_connection, index)
+    drop_index(ibm_db_dbi_connection, index)  # already gone, must not raise
+
+    assert _vector_indexes(ibm_db_dbi_connection, table_name) == []
+
+
+@pytest.mark.xfail
+def test_create_index_explains_the_page_size_limit(
+    ibm_db_dbi_connection: Connection, table_name: str
+) -> None:
+    tablespace = os.environ.get("DB2_TABLESPACE")
+    if not tablespace:
+        pytest.skip("DB2_TABLESPACE is not configured")
+    # Too wide to index on any page size.
+    db2vs = DB2VS(
+        _FakeEmbeddings(size=2048),
+        table_name,
+        ibm_db_dbi_connection,
+        tablespace=tablespace,
+    )
+    db2vs.add_texts(["a"])
+
+    with pytest.raises(ValueError, match="too large to index"):
+        db2vs.create_index(f"ix_{table_name}")
+
+
+@pytest.mark.xfail
+def test_from_texts_accepts_community_distance_strategy(
+    ibm_db_dbi_connection: Connection, table_name: str
+) -> None:
+    db2vs = DB2VS.from_texts(
+        ["a", "b"],
+        _FakeEmbeddings(size=32),
+        client=ibm_db_dbi_connection,
+        table_name=table_name,
+        distance_strategy=DistanceStrategy.COSINE,
+    )
+
+    assert db2vs.distance_strategy is Db2DistanceStrategy.COSINE
+    assert len(db2vs.similarity_search("a", k=2)) == 2
+
+
+@pytest.mark.xfail
+def test_non_dbadm_user_can_create_index(
+    limited_privilege_connection: Connection,
+) -> None:
+    """A user without DBADM can build an index once Db2 has the DT498216 fix.
+
+    Builds without the fix must fail with an error that names the problem.
+    """
+    user = os.environ["DB2_LIMITED_USER"].upper()
+    dbadm = _query(
+        limited_privilege_connection,
+        "SELECT COALESCE(MAX(DBADMAUTH), 'N') FROM SYSCAT.DBAUTH WHERE GRANTEE = ?",
+        (user,),
+    )
+    assert dbadm[0][0] == "N", f"{user} has DBADM, so this test proves nothing"
+
+    table = _unique("vidx_limited")
+    try:
+        db2vs = DB2VS(_FakeEmbeddings(size=32), table, limited_privilege_connection)
+        db2vs.add_texts(["a", "b", "c"])
+
+        try:
+            db2vs.create_index(f"ix_{table}")
+        except RuntimeError as error:
+            if "DT498216" not in str(error):
+                raise
+            pytest.skip("This Db2 build still requires DBADM (DT498216)")
+
+        assert _vector_indexes(limited_privilege_connection, table) == [
+            f"IX_{table.upper()}"
+        ]
+    finally:
+        drop_table(limited_privilege_connection, table)
